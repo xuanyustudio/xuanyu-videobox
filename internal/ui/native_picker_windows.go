@@ -24,6 +24,16 @@ func pickVideoFiles() ([]string, error) {
 	)
 }
 
+func pickNovelFile() (string, error) {
+	return pickOneFile(
+		"选择小说文本",
+		[]fileFilter{
+			{Desc: "文本", Exts: []string{"txt", "md", "markdown"}},
+			{Desc: "所有文件", Exts: []string{"*"}},
+		},
+	)
+}
+
 func pickSubtitleFiles() ([]string, error) {
 	return pickFilesMulti(
 		"选择字幕",

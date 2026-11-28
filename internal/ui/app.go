@@ -32,6 +32,7 @@ type AppState struct {
 	onRefreshScript  func()
 	onEnterWorkspace func()
 	onLeaveWorkspace func()
+	closers          []func()
 }
 
 // DefaultConfigPath prefers config.yaml beside the executable, else user config dir.
@@ -90,6 +91,7 @@ func Run() {
 	originalPage := newOriginalPage(state)
 	replicatePage := newReplicatePage(state)
 	reversePage := newReversePage(state)
+	dramaPage := newDramaPage(state)
 	hookPage := newHookPage(state)
 	abSplicePage := newABSplicePage(state)
 	linkDLPage := newLinkDownloadPage(state)
@@ -171,6 +173,7 @@ func Run() {
 		{Label: "一键原创", Icon: theme.ColorChromaticIcon(), Page: originalPage},
 		{Label: "提示词提取", Icon: theme.ContentCopyIcon(), Page: replicatePage},
 		{Label: "视频逆向", Icon: theme.ViewRefreshIcon(), Page: reversePage},
+		{Label: "短剧 Agent", Icon: theme.MailComposeIcon(), Page: dramaPage},
 		{Label: "爆点开头", Icon: theme.MediaPlayIcon(), Page: hookPage},
 		{Label: "链接下载", Icon: theme.DownloadIcon(), Page: linkDLPage},
 		{Label: "AB 拼接", Icon: theme.ContentCutIcon(), Page: abSplicePage},
@@ -189,8 +192,19 @@ func Run() {
 	trackIME(w)
 	w.SetOnClosed(func() {
 		media.StopAudio()
+		for _, fn := range state.closers {
+			fn()
+		}
 	})
 	w.ShowAndRun()
+}
+
+// AddCloser runs when the window closes. Used to stop the short-drama Pi process.
+func (s *AppState) AddCloser(fn func()) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.closers = append(s.closers, fn)
 }
 
 func (s *AppState) triggerRefreshProject() {

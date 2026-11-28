@@ -52,6 +52,9 @@ type server struct {
 	cancel context.CancelFunc
 
 	mmVoices []voiceclone.VoiceInfo
+
+	dramaRoot string
+	drama     *dramaHub
 }
 
 // DefaultConfigPath prefers config.yaml beside the executable.
@@ -108,6 +111,13 @@ func Run() {
 	mux.HandleFunc("/api/replicate/frame", s.handleReplicateFrame)
 	mux.HandleFunc("/api/replicate/open", s.handleReplicateOpen)
 	mux.HandleFunc("/api/linkdl/run", s.handleLinkDLRun)
+	mux.HandleFunc("/api/drama/state", s.handleDramaState)
+	mux.HandleFunc("/api/drama/install", s.handleDramaInstall)
+	mux.HandleFunc("/api/drama/open", s.handleDramaOpen)
+	mux.HandleFunc("/api/drama/send", s.handleDramaSend)
+	mux.HandleFunc("/api/drama/stop", s.handleDramaStop)
+	mux.HandleFunc("/api/drama/import", s.handleDramaImport)
+	mux.HandleFunc("/api/drama/close", s.handleDramaClose)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
