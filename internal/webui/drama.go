@@ -186,14 +186,20 @@ func (s *server) handleDramaOpen(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 
 	go func() {
+		var proj drama.Project
 		fail := func(msg string) {
 			h.mu.Lock()
 			h.opening = false
-			h.status = msg
+			if proj.Dir != "" {
+				h.proj = proj
+				h.has = true
+				h.status = msg + "\n工程目录已保留，可以先放入小说。"
+			} else {
+				h.status = msg
+			}
 			h.mu.Unlock()
 		}
 		root := s.dramaWorkRoot()
-		var proj drama.Project
 		var err error
 		if body.Create {
 			proj, err = drama.CreateProject(root, body.Name)

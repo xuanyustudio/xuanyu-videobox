@@ -15,7 +15,6 @@ func TestBuildArgsLoadsShuohaoNotReverse(t *testing.T) {
 			`C:\AppData\Narrato\pi-agent\skills\novel-outline`,
 			`C:\AppData\Narrato\pi-agent\skills\novel-storyboard`,
 		},
-		Name: "渡口",
 	})
 	joined := strings.Join(args, "\n")
 	for _, want := range []string{
@@ -33,5 +32,10 @@ func TestBuildArgsLoadsShuohaoNotReverse(t *testing.T) {
 	}
 	if strings.Contains(joined, "video-reverse") || strings.Contains(joined, "--no-session") || strings.Contains(joined, "sk-") {
 		t.Fatal(joined)
+	}
+	for _, bad := range []string{"--no-mcp", "--approve", "--name"} {
+		if strings.Contains(joined, bad) {
+			t.Fatalf("0.74.2 rejects %s\n%s", bad, joined)
+		}
 	}
 }
