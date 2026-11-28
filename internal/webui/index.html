@@ -38,6 +38,12 @@
   .subtabs button.active { background:var(--accent); }
   .prompt-pane { display:none; }
   .prompt-pane.active { display:block; }
+  .chat { background:#0b1018; border-radius:8px; height:360px; overflow:auto; padding:12px; }
+  .msg { margin:8px 0; padding:8px 10px; border-radius:8px; white-space:pre-wrap; line-height:1.45; }
+  .msg.user { background:#1d4ed8; }
+  .msg.assistant { background:#243044; }
+  .msg.tool, .msg.status { color:var(--muted); font-size:12px; background:transparent; padding:2px 0; }
+  .stages { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 
   .voice-combo { position: relative; }
   .voice-combo-btn {
@@ -78,6 +84,7 @@
   <button data-tab="settings">设置</button>
   <button data-tab="replicate">提示词提取</button>
   <button data-tab="linkdl">链接下载</button>
+  <button data-tab="drama">短剧 Agent</button>
 </nav>
 <main>
   <section id="project" class="active">
@@ -350,6 +357,44 @@
     </div>
     <p class="hint" id="cfgPath"></p>
   </section>
+
+  <section id="drama">
+    <p class="hint">用 Pi Agent 加载 shuohao-skills，按阶段把小说做成改编大纲、角色、美术、剧本、开场站位和分镜，并导出 MiniMax H3 / Seedance 投产包。产出是设定和投产包，不是成片。本轮不接完整出图，角色参考图只整理提示词。文本模型用「设置」里的 OpenAI 兼容接口，不和视频逆向互相覆盖。</p>
+    <p class="hint" id="dramaDeps"></p>
+    <div class="row">
+      <div>
+        <label>新工程名</label>
+        <input id="dramaName" placeholder="例如：渡口"/>
+      </div>
+      <div>
+        <label>已有工程</label>
+        <select id="dramaProjects"></select>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" onclick="dramaCreate()">新建并开始</button>
+      <button class="ghost" onclick="dramaOpen()">继续这个工程</button>
+      <button class="ghost" onclick="dramaInstall()">安装技能</button>
+      <button class="ghost" onclick="dramaClose()">关闭会话</button>
+    </div>
+    <p class="hint" id="dramaWhere"></p>
+    <label>阶段</label>
+    <div class="stages" id="dramaStages"></div>
+    <p class="hint">点阶段会发送 /skill:阶段名。也可以在下面的输入框里自己发 /skill:novel-outline。缺 Node.js 18 或 Windows 上的 Git Bash 时，上面会写出安装方法。</p>
+    <div class="chat" id="dramaChat"></div>
+    <label>小说文件路径（可选）</label>
+    <input id="dramaNovel" placeholder="例如 D:\novel\book.txt"/>
+    <div class="actions">
+      <button class="ghost" onclick="dramaImport()">放入小说</button>
+    </div>
+    <label>消息</label>
+    <textarea id="dramaInput" placeholder="输入消息，或 /skill:novel-outline"></textarea>
+    <div class="actions">
+      <button class="primary" onclick="dramaSend()">发送</button>
+      <button class="ghost" onclick="dramaStop()">停止</button>
+    </div>
+    <p class="hint" id="dramaStatus"></p>
+  </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -360,11 +405,14 @@ document.getElementById('ttsEngine')?.addEventListener('change', () => { applyEn
 document.querySelectorAll('nav button').forEach(btn => {
   btn.onclick = () => {
     const leavingRender = document.querySelector('nav button.active')?.dataset.tab === 'render' && btn.dataset.tab !== 'render';
+    const wasDrama = document.querySelector('nav button.active')?.dataset.tab === 'drama';
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
     btn.classList.add('active');
     $(btn.dataset.tab).classList.add('active');
     if (leavingRender) stopVoicePreview(true);
+    if (btn.dataset.tab === 'drama') startDramaPoll();
+    else if (wasDrama) stopDramaPoll();
   };
 });
 window.addEventListener('pagehide', () => { stopVoicePreview(true); });
@@ -952,6 +1000,121 @@ async function runLinkDL() {
     btn.disabled = false;
   }
 }
+
+const dramaStageList = [
+  ['novel-outline', '改编大纲'],
+  ['novel-characters', '角色设定'],
+  ['novel-art', '美术设定'],
+  ['novel-script', '剧本'],
+  ['novel-staging', '开场站位'],
+  ['novel-storyboard', '分镜投产'],
+  ['character-refs', '角色参考图']
+];
+let dramaTimer = null;
+function startDramaPoll() {
+  refreshDrama();
+  if (dramaTimer) return;
+  dramaTimer = setInterval(refreshDrama, 800);
+}
+function stopDramaPoll() {
+  if (dramaTimer) clearInterval(dramaTimer);
+  dramaTimer = null;
+}
+function dramaEscape(s) {
+  return String(s || '').replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
+}
+async function refreshDrama() {
+  try {
+    const data = await api('/api/drama/state');
+    const deps = (data.deps || []).join('\n');
+    $('dramaDeps').textContent = deps;
+    $('dramaDeps').className = data.problems ? 'hint warn' : 'hint';
+    $('dramaWhere').textContent = '工程目录：' + (data.work_root || '') + '。和视频旁边的 reverse_ 输出分开，可再次打开继续聊。';
+    $('dramaStatus').textContent = data.status || '';
+    const sel = $('dramaProjects');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    (data.projects || []).forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.slug;
+      opt.textContent = p.name + (p.slug && p.slug !== p.name ? '（' + p.slug + '）' : '');
+      sel.appendChild(opt);
+    });
+    if (prev) sel.value = prev;
+    const box = $('dramaChat');
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = (data.messages || []).map(m => {
+      const role = m.role || 'status';
+      const title = role === 'user' ? '你' : role === 'assistant' ? '助手' : role === 'tool' ? '工具' : '提示';
+      return `<div class="msg ${dramaEscape(role)}"><strong>${title}</strong>\n${dramaEscape(m.text)}</div>`;
+    }).join('') || '<div class="msg status">还没有消息。新建工程后，点一个阶段开始。</div>';
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    $('dramaStatus').textContent = e.message || String(e);
+  }
+}
+async function dramaCreate() {
+  try {
+    const name = $('dramaName').value.trim();
+    if (!name) { alert('请先填写工程名'); return; }
+    await api('/api/drama/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, create:true})});
+    $('dramaName').value = '';
+    startDramaPoll();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaOpen() {
+  try {
+    const slug = $('dramaProjects').value;
+    if (!slug) { alert('请先选择工程'); return; }
+    await api('/api/drama/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({slug})});
+    startDramaPoll();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaInstall() {
+  try {
+    await api('/api/drama/install', {method:'POST'});
+    startDramaPoll();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaClose() {
+  try {
+    await api('/api/drama/close', {method:'POST'});
+    refreshDrama();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaSend(stage) {
+  try {
+    const text = $('dramaInput').value;
+    await api('/api/drama/send', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text, stage: stage || ''})});
+    $('dramaInput').value = '';
+    refreshDrama();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaStop() {
+  try {
+    await api('/api/drama/stop', {method:'POST'});
+    refreshDrama();
+  } catch (e) { alert(e.message || e); }
+}
+async function dramaImport() {
+  try {
+    const path = $('dramaNovel').value.trim();
+    if (!path) { alert('请填写小说文件路径'); return; }
+    await api('/api/drama/import', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path})});
+    refreshDrama();
+  } catch (e) { alert(e.message || e); }
+}
+(function renderDramaStages() {
+  const host = document.getElementById('dramaStages');
+  if (!host) return;
+  dramaStageList.forEach(([id, title]) => {
+    const btn = document.createElement('button');
+    btn.className = 'ghost';
+    btn.textContent = title;
+    btn.onclick = () => dramaSend(id).catch(e => alert(e.message || e));
+    host.appendChild(btn);
+  });
+})();
 
 refresh().then(refreshList).catch(e => alert(e.message||e));
 </script>

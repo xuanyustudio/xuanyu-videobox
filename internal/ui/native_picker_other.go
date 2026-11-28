@@ -28,6 +28,21 @@ func pickVideoFiles() ([]string, error) {
 	return []string{path}, nil
 }
 
+func pickNovelFile() (string, error) {
+	path, err := dialog.File().
+		Title("选择小说文本").
+		Filter("文本", "txt", "md", "markdown").
+		Filter("所有文件", "*").
+		Load()
+	if isPickerCanceled(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(path), nil
+}
+
 func pickSubtitleFiles() ([]string, error) {
 	path, err := dialog.File().
 		Title("选择字幕").
