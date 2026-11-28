@@ -155,8 +155,19 @@ func newDramaPage(state *AppState) fyne.CanvasObject {
 	state.AddCloser(func() { closeSess() })
 
 	connect := func(p drama.Project) {
+		remember := func() {
+			if p.Dir == "" {
+				return
+			}
+			mu.Lock()
+			current = p
+			hasProj = true
+			mu.Unlock()
+		}
 		if _, _, _, err := drama.TextModel(state.Cfg); err != nil {
-			status.SetText(err.Error())
+			remember()
+			status.SetText(err.Error() + "\n工程目录已保留，可以先点「放入小说」。")
+			refreshProjects()
 			return
 		}
 		mu.Lock()
@@ -170,10 +181,12 @@ func newDramaPage(state *AppState) fyne.CanvasObject {
 		go func() {
 			fail := func(msg string) {
 				fyne.Do(func() {
+					remember()
 					mu.Lock()
 					setBusy(false)
 					mu.Unlock()
-					status.SetText(msg)
+					status.SetText(msg + "\n工程目录已保留，可以先点「放入小说」。")
+					refreshProjects()
 				})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
