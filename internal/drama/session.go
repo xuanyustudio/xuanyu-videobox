@@ -672,7 +672,7 @@ func (s *Session) handle(rec map[string]any) {
 	}
 	s.mu.Lock()
 	s.tr.Apply(redactRecord(rec, s.secret))
-	if typ == "agent_settled" {
+	if typ == "agent_end" || typ == "agent_settled" {
 		s.status = "可以继续说"
 	}
 	s.mu.Unlock()

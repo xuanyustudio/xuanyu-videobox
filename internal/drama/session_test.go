@@ -80,12 +80,12 @@ func TestOpenFakePI(t *testing.T) {
 	var last Snapshot
 	for time.Now().Before(deadline) {
 		last = sess.Snapshot()
-		if containsText(last.Messages, "你好，世界") && containsText(last.Messages, "已自动允许") && !last.Busy {
+		if containsText(last.Messages, "你好，世界") && containsText(last.Messages, "已自动允许") && !last.Busy && last.Status == "可以继续说" {
 			break
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
-	if !containsText(last.Messages, "你好，世界") || !containsText(last.Messages, "已自动允许") || last.Busy {
+	if !containsText(last.Messages, "你好，世界") || !containsText(last.Messages, "已自动允许") || last.Busy || last.Status != "可以继续说" {
 		t.Fatalf("final %#v busy=%v status=%s", last.Messages, last.Busy, last.Status)
 	}
 	blob := last.Status + "\n"
@@ -185,6 +185,9 @@ func runFakePI() {
 			})
 		case "prompt":
 			write(map[string]any{"type": "response", "id": id, "command": "prompt", "success": true})
+			// Pi 0.74.2 RPC order. That release emits agent_end, not agent_settled.
+			write(map[string]any{"type": "agent_start"})
+			write(map[string]any{"type": "turn_start"})
 			write(map[string]any{
 				"type":                  "message_update",
 				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": "你好"},
@@ -208,7 +211,8 @@ func runFakePI() {
 					},
 				},
 			})
-			write(map[string]any{"type": "agent_settled"})
+			write(map[string]any{"type": "turn_end", "toolResults": []any{}})
+			write(map[string]any{"type": "agent_end", "messages": []any{}})
 		case "abort":
 			write(map[string]any{"type": "response", "id": id, "command": "abort", "success": true})
 		default:

@@ -1049,6 +1049,21 @@ async function refreshDrama() {
       return `<div class="msg ${dramaEscape(role)}"><strong>${title}</strong>\n${dramaEscape(m.text)}</div>`;
     }).join('') || '<div class="msg status">还没有消息。新建工程后，点一个阶段开始。</div>';
     if (nearBottom) box.scrollTop = box.scrollHeight;
+    const root = document.getElementById('drama');
+    if (root) {
+      const busy = !!data.busy;
+      root.querySelectorAll('button').forEach(btn => {
+        const label = (btn.textContent || '').trim();
+        if (label === '停止') {
+          btn.disabled = !busy;
+          return;
+        }
+        if (label === '放入小说' || label === '安装技能' || label === '关闭会话') {
+          return;
+        }
+        btn.disabled = busy;
+      });
+    }
   } catch (e) {
     $('dramaStatus').textContent = e.message || String(e);
   }

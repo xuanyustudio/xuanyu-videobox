@@ -92,6 +92,35 @@ func TestSelectBashSkipsWSLLauncher(t *testing.T) {
 	}
 }
 
+func TestUGit5560BashBeatsSystem32(t *testing.T) {
+	root := t.TempDir()
+	bash := filepath.Join(root, "UGit", "app-5.56.0", "resources", "app", "git", "bin", "bash.exe")
+	if err := os.MkdirAll(filepath.Dir(bash), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bash, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cands := windowsBashCandidates("", "", root, "")
+	sys := `C:\Windows\System32\bash.exe`
+	got := selectBash("windows", func(string) string { return sys }, cands, func(p string) bool {
+		if isWindowsBashLauncher(p) {
+			return true
+		}
+		st, err := os.Stat(p)
+		return err == nil && !st.IsDir()
+	})
+	if got != bash {
+		t.Fatalf("got %q want %q candidates %v", got, bash, cands)
+	}
+	git := filepath.Join("C:", "Users", "admin", "AppData", "Local", "UGit", "app-5.56.0", "resources", "app", "git", "cmd", "git.exe")
+	derived := windowsBashCandidates("", "", "", git)
+	want := filepath.Clean(filepath.Join(filepath.Dir(git), "..", "bin", "bash.exe"))
+	if len(derived) == 0 || derived[0] != want || !strings.Contains(filepath.ToSlash(want), "UGit/app-5.56.0/resources/app/git/bin/bash.exe") {
+		t.Fatalf("derived %v want %s", derived, want)
+	}
+}
+
 func TestWindowsBashFromGitOnPath(t *testing.T) {
 	git := filepath.Join("C:", "Users", "admin", "AppData", "Local", "UGit", "app-5.55.1", "resources", "app", "git", "cmd", "git.exe")
 	cands := windowsBashCandidates("", "", "", git)
