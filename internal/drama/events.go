@@ -47,7 +47,10 @@ func (t *Transcript) Apply(rec map[string]any) {
 	switch typ {
 	case "agent_start", "turn_start":
 		t.Busy = true
-	case "agent_settled":
+	case "agent_end", "agent_settled":
+		// Pi 0.74.2 RPC finishes a run with agent_end (docs/rpc.md). A turn_end
+		// only ends one assistant response and may be followed by another turn
+		// when tools run. agent_settled is a later event name for the same moment.
 		t.Busy = false
 		t.assistantOpen = false
 	case "auto_retry_start":

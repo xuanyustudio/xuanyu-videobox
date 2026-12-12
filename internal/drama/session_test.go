@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,11 @@ func TestMain(m *testing.M) {
 	if os.Getenv("DRAMA_FAKE_PI") == "1" {
 		runFakePI()
 		return
+	}
+	if os.Getenv("DRAMA_FAIL_PI") == "1" {
+		fmt.Fprintln(os.Stderr, "Error: Unknown options: --no-mcp, --approve, --name")
+		fmt.Fprintln(os.Stderr, "sk-test-secret")
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }
@@ -74,12 +80,12 @@ func TestOpenFakePI(t *testing.T) {
 	var last Snapshot
 	for time.Now().Before(deadline) {
 		last = sess.Snapshot()
-		if containsText(last.Messages, "你好，世界") && containsText(last.Messages, "已自动允许") && !last.Busy {
+		if containsText(last.Messages, "你好，世界") && containsText(last.Messages, "已自动允许") && !last.Busy && last.Status == "可以继续说" {
 			break
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
-	if !containsText(last.Messages, "你好，世界") || !containsText(last.Messages, "已自动允许") || last.Busy {
+	if !containsText(last.Messages, "你好，世界") || !containsText(last.Messages, "已自动允许") || last.Busy || last.Status != "可以继续说" {
 		t.Fatalf("final %#v busy=%v status=%s", last.Messages, last.Busy, last.Status)
 	}
 	blob := last.Status + "\n"
@@ -99,6 +105,11 @@ func TestOpenFakePI(t *testing.T) {
 	}
 	if !strings.Contains(argText, "novel-outline") || !strings.Contains(argText, "--no-skills") || !strings.Contains(argText, "narrato-text") {
 		t.Fatal(argText)
+	}
+	for _, bad := range []string{"--no-mcp", "--approve", "--name"} {
+		if strings.Contains(argText, bad) {
+			t.Fatalf("passed %s to pi:\n%s", bad, argText)
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(agent, "models.json"))
 	if err != nil {
@@ -174,6 +185,9 @@ func runFakePI() {
 			})
 		case "prompt":
 			write(map[string]any{"type": "response", "id": id, "command": "prompt", "success": true})
+			// Pi 0.74.2 RPC order. That release emits agent_end, not agent_settled.
+			write(map[string]any{"type": "agent_start"})
+			write(map[string]any{"type": "turn_start"})
 			write(map[string]any{
 				"type":                  "message_update",
 				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": "你好"},
@@ -197,7 +211,8 @@ func runFakePI() {
 					},
 				},
 			})
-			write(map[string]any{"type": "agent_settled"})
+			write(map[string]any{"type": "turn_end", "toolResults": []any{}})
+			write(map[string]any{"type": "agent_end", "messages": []any{}})
 		case "abort":
 			write(map[string]any{"type": "response", "id": id, "command": "abort", "success": true})
 		default:
@@ -206,5 +221,48 @@ func runFakePI() {
 			}
 			write(map[string]any{"type": "response", "id": id, "command": typ, "success": true})
 		}
+	}
+}
+
+func TestStartupFailureShowsStderrExitCodeAndLog(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DRAMA_FAIL_PI", "1")
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "pi-session", "pi-startup.log")
+	sess, err := startProcess(bin, []string{"--mode", "rpc", "--provider", "narrato-text"}, dir, dir, "sk-test-secret", logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = sess.bootstrap(ctx)
+	if err == nil {
+		t.Fatal("expected startup failure")
+	}
+	msg := err.Error()
+	for _, want := range []string{"Pi 没有就绪", "退出码 1", "Unknown options: --no-mcp, --approve, --name", "日志已写入", logPath} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("missing %q in %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "sk-test-secret") || strings.Contains(msg, "Pi 已退出") {
+		t.Fatal(msg)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(raw)
+	for _, want := range []string{"退出码: 1", "Unknown options: --no-mcp, --approve, --name", "****"} {
+		if !strings.Contains(logText, want) {
+			t.Fatalf("log missing %q:\n%s", want, logText)
+		}
+	}
+	if strings.Contains(logText, "sk-test-secret") {
+		t.Fatal(logText)
 	}
 }

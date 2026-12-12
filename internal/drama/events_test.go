@@ -36,6 +36,37 @@ func TestTranscriptDeltaThenFinal(t *testing.T) {
 	}
 }
 
+func TestPi0742AgentEndClearsBusy(t *testing.T) {
+	var tr Transcript
+	tr.Apply(map[string]any{"type": "agent_start"})
+	tr.Apply(map[string]any{"type": "turn_start"})
+	tr.Apply(map[string]any{
+		"type": "message_update",
+		"assistantMessageEvent": map[string]any{
+			"type":  "text_delta",
+			"delta": "可用",
+		},
+	})
+	if !tr.Busy {
+		t.Fatal("expected busy while streaming")
+	}
+	tr.Apply(map[string]any{"type": "turn_end", "toolResults": []any{}})
+	if !tr.Busy {
+		t.Fatal("turn_end is one model turn, not the end of the run")
+	}
+	tr.Apply(map[string]any{"type": "agent_end", "messages": []any{}})
+	if tr.Busy || tr.assistantOpen {
+		t.Fatalf("agent_end should release busy, busy=%v open=%v", tr.Busy, tr.assistantOpen)
+	}
+	if len(tr.Messages) != 1 || tr.Messages[0].Text != "可用" {
+		t.Fatalf("%#v", tr.Messages)
+	}
+	tr.Apply(map[string]any{"type": "agent_start"})
+	if !tr.Busy {
+		t.Fatal("a later run should be busy again")
+	}
+}
+
 func TestTranscriptToolDoesNotLookLikeAReply(t *testing.T) {
 	var tr Transcript
 	tr.Apply(map[string]any{
